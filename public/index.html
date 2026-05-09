@@ -1,0 +1,1152 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>UDP Session</title>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: monospace;
+      background: #111;
+      color: #e0e0e0;
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    /* fullscreen body modes */
+    body.fullscreen {
+      align-items: stretch;
+      justify-content: flex-start;
+      flex-direction: column;
+      height: 100vh;
+      overflow: hidden;
+    }
+    body.embedded {
+      display: block;
+      min-height: unset;
+      padding: 1.2rem;
+    }
+
+    /* ─── Pre-game overlays ─────────────────────────────────────── */
+    #landing, #mode-select, #host-role-select {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 1.6rem;
+    }
+    #landing h1 { font-size: 1.6rem; letter-spacing: 0.1em; color: #fff; }
+
+    .choice { display: flex; gap: 1.5rem; align-items: stretch; }
+    .card {
+      border: 1px solid #333;
+      border-radius: 6px;
+      padding: 1.5rem 2rem;
+      display: flex;
+      flex-direction: column;
+      gap: 0.8rem;
+      align-items: center;
+      min-width: 180px;
+    }
+    .card h2 { font-size: 0.85rem; color: #888; text-transform: uppercase; letter-spacing: 0.12em; }
+    .card p   { font-size: 0.75rem; color: #666; text-align: center; line-height: 1.5; }
+
+    .mode-cards { display: flex; gap: 1.2rem; flex-wrap: wrap; justify-content: center; }
+    .mode-card {
+      border: 1px solid #333; border-radius: 8px;
+      padding: 1.8rem 1.6rem; width: 190px;
+      display: flex; flex-direction: column; gap: 0.7rem;
+      cursor: pointer; transition: border-color .15s, background .15s; text-align: center;
+    }
+    .mode-card:hover { border-color: #7ec8e3; background: #141e22; }
+    .mode-card h2 { font-size: 0.95rem; color: #fff; }
+    .mode-card p  { font-size: 0.75rem; color: #666; line-height: 1.5; }
+
+    #mode-select h1, #host-role-select h1 {
+      font-size: 1rem; color: #888; text-transform: uppercase; letter-spacing: 0.12em;
+    }
+    .back-btn { font-size: 0.78rem; }
+
+    /* ─── Host view ─────────────────────────────────────────────── */
+    #host-view { display: flex; flex-direction: column; width: 100%; height: 100vh; }
+
+    .host-toolbar {
+      display: flex; align-items: center; gap: 0.75rem;
+      padding: 0 0.9rem; height: 46px;
+      background: #0d0d0d; border-bottom: 1px solid #222;
+      flex-shrink: 0; overflow: hidden;
+    }
+    .tb-field { display: flex; align-items: baseline; gap: 0.3rem; white-space: nowrap; }
+    .tb-key { font-size: 0.62rem; color: #444; text-transform: uppercase; letter-spacing: 0.1em; }
+    .tb-val { font-size: 0.8rem; color: #7ec8e3; min-width: 1.5ch; }
+    .tb-sep { width: 1px; height: 18px; background: #222; flex-shrink: 0; }
+    .tb-spacer { flex: 1; }
+    .tb-answer-wrap { display: flex; gap: 0.4rem; align-items: center; }
+    .tb-answer-wrap input {
+      width: 150px; height: 28px; padding: 0 0.5rem; font-size: 0.78rem;
+      background: #1a1a1a; border: 1px solid #333; border-radius: 3px;
+      color: #e0e0e0; font-family: monospace; outline: none;
+    }
+    .tb-answer-wrap input:focus { border-color: #555; }
+
+    #host-iframe { flex: 1; width: 100%; border: none; display: block; }
+
+    /* ─── Client view (non-quiz) ────────────────────────────────── */
+    #client-view { width: 480px; display: flex; flex-direction: column; gap: 1.2rem; }
+
+    .session-header {
+      display: flex; align-items: center; gap: 0.6rem;
+      border-bottom: 1px solid #2a2a2a; padding-bottom: 0.7rem;
+    }
+    .session-header h1 { font-size: 1rem; color: #fff; }
+    .session-header .spacer { flex: 1; }
+
+    .room-pill {
+      font-size: 0.78rem; background: #1e1e1e; border: 1px solid #333;
+      border-radius: 4px; padding: 0.25rem 0.6rem; color: #7ec8e3; letter-spacing: 0.12em;
+    }
+    .log-wrap { display: flex; flex-direction: column; gap: 0.4rem; }
+    .log-label { font-size: 0.72rem; color: #555; text-transform: uppercase; letter-spacing: 0.1em; }
+    .log {
+      background: #0d0d0d; border: 1px solid #222; border-radius: 4px;
+      height: 220px; overflow-y: auto; padding: 0.5rem 0.7rem;
+      font-size: 0.82rem; display: flex; flex-direction: column; gap: 0.3rem;
+    }
+    .log-entry { color: #ccc; }
+    .log-entry .who { color: #555; margin-right: 0.4rem; }
+    .log-entry.outbound .who { color: #4a9; }
+    .log-entry.sys .who { color: #7ec8e3; }
+    .log-empty { color: #333; }
+    .send-row { display: flex; gap: 0.5rem; }
+    .send-row input { flex: 1; }
+
+    /* ─── Quiz views ────────────────────────────────────────────── */
+
+    /* Name entry */
+    #quiz-name-view {
+      display: flex; flex-direction: column; align-items: center;
+      justify-content: center; gap: 1.8rem; padding: 2rem;
+    }
+    #quiz-name-view h1 { font-size: 1.4rem; color: #fff; letter-spacing: 0.08em; }
+    #quiz-name-view .sub { font-size: 0.8rem; color: #555; }
+    .name-input-wrap { display: flex; gap: 0.6rem; align-items: center; }
+    #name-input {
+      font-size: 1.1rem; padding: 0.5rem 0.8rem; width: 260px;
+      text-align: center; letter-spacing: 0.05em;
+    }
+
+    /* Lobby */
+    #quiz-lobby-view {
+      display: flex; flex-direction: column; align-items: center;
+      justify-content: center; gap: 1.6rem; padding: 2rem; min-height: 100vh;
+    }
+    .lobby-room-code {
+      font-size: 0.7rem; color: #444; text-transform: uppercase; letter-spacing: 0.12em;
+    }
+    .lobby-room-code span { color: #7ec8e3; font-size: 1.1rem; letter-spacing: 0.2em; }
+    .lobby-grid {
+      display: flex; flex-wrap: wrap; gap: 0.6rem;
+      justify-content: center; max-width: 480px;
+    }
+    .lobby-chip {
+      display: flex; align-items: center; gap: 0.5rem;
+      background: #161616; border: 1px solid #2a2a2a; border-radius: 4px;
+      padding: 0.4rem 0.7rem; font-size: 0.82rem;
+    }
+    .lobby-chip .lc-name { color: #ccc; }
+    .lobby-chip .lc-dot {
+      width: 8px; height: 8px; border-radius: 50%; background: #2a2a2a; flex-shrink: 0;
+    }
+    .lobby-chip.ready { border-color: #2a5a2a; }
+    .lobby-chip.ready .lc-dot { background: #4a9; }
+    .lobby-chip.me { border-color: #3a4a6a; }
+    .lobby-chip.me .lc-name { color: #7ec8e3; }
+    .lobby-status { font-size: 0.78rem; color: #555; }
+    #ready-btn { padding: 0.6rem 2.4rem; font-size: 0.9rem; }
+    #ready-btn.is-ready { border-color: #4a9; color: #4a9; }
+    #ready-btn.is-ready:hover { background: #0d1f0d; }
+
+    /* Quiz play view (question / reveal / gameover) */
+    #quiz-play-view, #best-play-view {
+      display: flex; flex-direction: column; width: 100%; height: 100vh;
+      background: #0a0a0f;
+    }
+
+    /* timer bar */
+    .q-timer-wrap { height: 6px; background: #1a1a1a; flex-shrink: 0; }
+    .q-timer-fill {
+      height: 100%; width: 100%;
+      background: linear-gradient(90deg, #4a9 0%, #ca4 60%, #c44 100%);
+      transform-origin: left;
+      transition: width 0.15s linear;
+    }
+
+    /* question area */
+    .quiz-play-inner {
+      flex: 1; display: flex; flex-direction: column;
+      align-items: center; justify-content: center;
+      gap: 1.4rem; padding: 1.5rem 1.5rem 1rem;
+      overflow: hidden;
+    }
+    .q-meta {
+      display: flex; align-items: center; gap: 1rem;
+      font-size: 0.7rem; color: #444; text-transform: uppercase; letter-spacing: 0.1em;
+    }
+    .q-timer-secs { font-size: 1rem; color: #666; font-variant-numeric: tabular-nums; }
+
+    .q-text {
+      font-size: 1.15rem; color: #fff; text-align: center;
+      line-height: 1.5; max-width: 560px;
+    }
+
+    /* answer grid */
+    .answer-grid {
+      display: flex; flex-direction: column;
+      gap: 0.7rem; width: 100%; max-width: 560px;
+    }
+    .answer-btn {
+      display: flex; align-items: center; gap: 0.7rem;
+      padding: 0.8rem 1rem; border-radius: 6px; border: 2px solid transparent;
+      font-family: monospace; font-size: 0.88rem; color: #e0e0e0;
+      text-align: left; cursor: pointer; line-height: 1.35;
+      transition: filter .15s, opacity .15s;
+      position: relative;
+    }
+    .answer-btn:disabled { cursor: default; }
+    .answer-btn .ans-letter {
+      font-size: 0.75rem; font-weight: bold; color: rgba(255,255,255,.4);
+      flex-shrink: 0; width: 1.2em; text-align: center;
+    }
+    /* per-letter base colours */
+    .answer-btn[data-idx="0"] { background: #1a3568; }
+    .answer-btn[data-idx="1"] { background: #5a1a68; }
+    .answer-btn[data-idx="2"] { background: #683a10; }
+    .answer-btn[data-idx="3"] { background: #156840; }
+    .answer-btn:not(:disabled):hover { filter: brightness(1.3); }
+    /* reveal states */
+    .answer-btn.selected { border-color: rgba(255,255,255,.5); }
+    .answer-btn.correct { background: #1a5c28 !important; border-color: #4a9 !important; filter: brightness(1.2); }
+    .answer-btn.wrong   { background: #5c1a1a !important; border-color: #c44 !important; opacity: .7; }
+    .answer-btn.dim     { opacity: .35; }
+
+    /* result message */
+    #qp-result {
+      font-size: 1rem; text-align: center; line-height: 1.5;
+      padding: 0.6rem 1.2rem; border-radius: 5px;
+    }
+    #qp-result.correct-msg { background: #0f2c18; color: #4a9; border: 1px solid #1a4a28; }
+    #qp-result.wrong-msg   { background: #2c0f0f; color: #c44; border: 1px solid #4a1a1a; }
+    #qp-result.timeout-msg { background: #1e1e1e; color: #666; border: 1px solid #333; }
+    #qp-score { font-size: 0.75rem; color: #555; }
+
+    /* gameover */
+    #qp-gameover, #bp-gameover {
+      flex: 1; display: flex; flex-direction: column;
+      align-items: center; justify-content: center; gap: 1.4rem;
+      padding: 2rem; background: #0a0a0f;
+    }
+
+    /* best answers: vote-result animation */
+    @keyframes bp-voter-in {
+      from { opacity: 0; transform: translateX(-5px); }
+      to   { opacity: 1; transform: translateX(0); }
+    }
+    .bp-voter-chip {
+      display: inline-block;
+      background: rgba(255,255,255,.08); border: 1px solid rgba(255,255,255,.14);
+      border-radius: 3px; padding: .1rem .38rem;
+      font-size: .64rem; color: rgba(255,255,255,.6);
+      animation: bp-voter-in 0.22s ease-out;
+    }
+    .bp-voters-row { display: flex; flex-wrap: wrap; gap: .25rem; margin-top: .28rem; }
+    @keyframes bp-score-bump {
+      0%   { transform: scale(1.55); color: #6fd; }
+      100% { transform: scale(1);    color: #4a9; }
+    }
+    .bp-score-val  { color: #4a9; font-weight: bold; display: inline-block; }
+    .bp-score-bump { animation: bp-score-bump 0.28s ease-out; }
+
+    /* best answers: answer input area */
+    .bp-answer-wrap {
+      display: flex; flex-direction: column; align-items: stretch; gap: 0.6rem;
+      width: 100%; max-width: 480px;
+    }
+    #bp-text-input {
+      font-size: 1rem; padding: 0.6rem 0.9rem; width: 100%;
+      text-align: left; letter-spacing: 0.02em;
+    }
+    .bp-opt-meta {
+      font-size: .65rem; color: rgba(255,255,255,.35);
+      display: block; margin-top: .18rem;
+    }
+    #qp-gameover h1 { font-size: 1.6rem; color: #fff; letter-spacing: 0.08em; }
+    .lb-list { display: flex; flex-direction: column; gap: 0.5rem; min-width: 280px; }
+    .lb-row {
+      display: flex; align-items: center; gap: 0.8rem;
+      background: #161616; border: 1px solid #222; border-radius: 4px;
+      padding: 0.5rem 0.8rem; font-size: 0.88rem;
+    }
+    .lb-pos { color: #555; width: 1.4em; flex-shrink: 0; }
+    .lb-name { flex: 1; color: #ccc; }
+    .lb-score { color: #7ec8e3; }
+    .lb-row.winner { border-color: #4a9; background: #0d1f0d; }
+    .lb-row.winner .lb-name { color: #fff; }
+    .lb-row.winner .lb-pos { color: #4a9; }
+
+    /* ─── Shared ────────────────────────────────────────────────── */
+    input[type="text"] {
+      background: #1a1a1a; border: 1px solid #333; border-radius: 4px;
+      color: #e0e0e0; font-family: monospace; font-size: 0.85rem;
+      padding: 0.4rem 0.6rem; outline: none;
+    }
+    input[type="text"]:focus { border-color: #555; }
+    button {
+      font-family: monospace; font-size: 0.78rem; background: #1e1e1e;
+      border: 1px solid #444; border-radius: 4px; color: #ddd;
+      padding: 0.35rem 0.8rem; cursor: pointer; white-space: nowrap;
+    }
+    button:hover  { background: #2a2a2a; border-color: #666; }
+    button.primary { border-color: #7ec8e3; color: #7ec8e3; }
+    button.primary:hover { background: #162328; }
+    button.ghost  { color: #555; border-color: #2a2a2a; }
+    button.ghost:hover  { color: #888; border-color: #444; }
+    button.danger { border-color: #7a2a2a; color: #c06060; }
+    button.danger:hover { background: #1f1010; border-color: #a04040; }
+    .hidden { display: none !important; }
+  </style>
+</head>
+<body>
+
+<!-- ── Landing ── -->
+<div id="landing">
+  <h1>UDP SESSION</h1>
+  <div class="choice">
+    <div class="card">
+      <h2>Host</h2>
+      <button class="primary" onclick="startHost()">Start hosting</button>
+    </div>
+    <div class="card">
+      <h2>Join</h2>
+      <input id="room-input" type="text" placeholder="Room code" maxlength="4"
+             style="width:120px;text-transform:uppercase;letter-spacing:.15em;text-align:center"
+             oninput="this.value=this.value.toUpperCase()"
+             onkeydown="if(event.key==='Enter')joinRoom()" />
+      <button onclick="joinRoom()">Join room</button>
+    </div>
+  </div>
+</div>
+
+<!-- ── Mode select ── -->
+<div id="mode-select" class="hidden">
+  <h1>Select game mode</h1>
+  <div class="mode-cards">
+    <div class="mode-card" onclick="selectMode('quiz')">
+      <h2>Quiz</h2>
+      <p>Race to answer absurd questions before the timer runs out.</p>
+    </div>
+    <div class="mode-card" onclick="selectMode('best')">
+      <h2>Best Answers</h2>
+      <p>Submit responses and vote for the favourite. No right or wrong.</p>
+    </div>
+    <div class="mode-card" onclick="selectMode('correct')">
+      <h2>Correct Answers</h2>
+      <p>One right answer. First to get it wins the round.</p>
+    </div>
+  </div>
+  <button class="ghost back-btn" onclick="show('landing')">&#x2190; back</button>
+</div>
+
+<!-- ── Host role select ── -->
+<div id="host-role-select" class="hidden">
+  <h1>Will you play?</h1>
+  <div class="choice">
+    <div class="card">
+      <h2>Play</h2>
+      <p>Join as a player while hosting</p>
+      <button class="primary" onclick="chooseRole('play')">I'll play</button>
+    </div>
+    <div class="card">
+      <h2>Host only</h2>
+      <p>Manage the game without playing</p>
+      <button onclick="chooseRole('host-only')">Just host</button>
+    </div>
+  </div>
+  <button class="ghost back-btn" onclick="show('mode-select')">&#x2190; back</button>
+</div>
+
+<!-- ── Host view (toolbar + iframe) ── -->
+<div id="host-view" class="hidden">
+  <div class="host-toolbar">
+    <div class="tb-field">
+      <span class="tb-key">ROOM</span>
+      <span id="tb-room" class="tb-val">…</span>
+    </div>
+    <div class="tb-sep"></div>
+    <div class="tb-field">
+      <span class="tb-key">PLAYERS</span>
+      <span id="tb-players" class="tb-val">0</span>
+    </div>
+    <div class="tb-sep"></div>
+    <div class="tb-field">
+      <span class="tb-key">MODE</span>
+      <span id="tb-mode" class="tb-val">…</span>
+    </div>
+    <div class="tb-sep"></div>
+    <div class="tb-field">
+      <span class="tb-key">ROUND</span>
+      <span id="tb-round" class="tb-val">1</span>
+    </div>
+    <div id="tb-answer-wrap" class="tb-answer-wrap hidden">
+      <div class="tb-sep"></div>
+      <input id="tb-answer" type="text" placeholder="Set answer…"
+             onkeydown="if(event.key==='Enter')hostSetAnswer()" />
+      <button onclick="hostSetAnswer()">Set</button>
+    </div>
+    <div class="tb-spacer"></div>
+    <button onclick="hostNextRound()">Next &#x2192;</button>
+    <button onclick="hostRestart()">Restart</button>
+    <button id="pause-btn" onclick="hostPause()">Pause</button>
+    <button class="danger" onclick="hostEnd()">End</button>
+  </div>
+  <iframe id="host-iframe" src="about:blank" title="Game view"></iframe>
+</div>
+
+<!-- ── Client view (non-quiz) ── -->
+<div id="client-view" class="hidden">
+  <div class="session-header">
+    <h1>ROOM</h1>
+    <span id="client-room-pill" class="room-pill">…</span>
+    <span class="spacer"></span>
+    <button class="ghost" onclick="reset()">&#x2715; leave</button>
+  </div>
+  <div class="send-row">
+    <input id="client-msg" type="text" placeholder="Message…"
+           onkeydown="if(event.key==='Enter')sendMsg()" />
+    <button class="primary" onclick="sendMsg()">Send</button>
+  </div>
+  <div class="log-wrap">
+    <div class="log-label">log</div>
+    <div class="log" id="client-log"><span class="log-empty">waiting for messages…</span></div>
+  </div>
+</div>
+
+<!-- ── Quiz: Name entry ── -->
+<div id="quiz-name-view" class="hidden">
+  <h1>WHAT'S YOUR NAME?</h1>
+  <span class="sub">Room <span id="qn-room-code" style="color:#7ec8e3;letter-spacing:.15em"></span></span>
+  <div class="name-input-wrap">
+    <input id="name-input" type="text" placeholder="Your name…" maxlength="24"
+           onkeydown="if(event.key==='Enter')submitName()" />
+    <button class="primary" onclick="submitName()">Enter</button>
+  </div>
+  <button class="ghost" style="font-size:.75rem" onclick="reset()">&#x2715; leave</button>
+</div>
+
+<!-- ── Quiz: Lobby ── -->
+<div id="quiz-lobby-view" class="hidden">
+  <div class="lobby-room-code">Room <span id="ql-room-code">…</span></div>
+  <div id="lobby-grid" class="lobby-grid"></div>
+  <button id="ready-btn" onclick="toggleReady()">Ready</button>
+  <div id="lobby-status" class="lobby-status">Waiting for players…</div>
+  <button class="ghost" style="font-size:.75rem;margin-top:.4rem" onclick="reset()">&#x2715; leave</button>
+</div>
+
+<!-- ── Best Answers: Play ── -->
+<div id="best-play-view" class="hidden">
+  <div class="q-timer-wrap"><div id="bp-timer-fill" class="q-timer-fill"></div></div>
+
+  <div class="quiz-play-inner" id="bp-inner">
+    <div class="q-meta">
+      <span id="bp-progress">Q 1 / 10</span>
+      <span id="bp-timer-secs" class="q-timer-secs"></span>
+    </div>
+    <div id="bp-question" class="q-text"></div>
+
+    <!-- Phase 1: text answer -->
+    <div id="bp-answer-area" class="bp-answer-wrap">
+      <input id="bp-text-input" type="text" placeholder="Type your answer…" maxlength="200"
+             onkeydown="if(event.key==='Enter')submitBestAnswer()" />
+      <button class="primary" id="bp-submit-btn" onclick="submitBestAnswer()">Submit</button>
+      <div id="bp-answer-status" style="font-size:.78rem;color:#555;min-height:1.2em;text-align:center"></div>
+    </div>
+
+    <!-- Phase 2: vote buttons -->
+    <div class="answer-grid hidden" id="bp-vote-grid">
+      <button class="answer-btn" id="bp-opt-0" data-idx="0" onclick="submitBestVote(0)"><span class="ans-letter">A</span><span class="bp-opt-text"></span></button>
+      <button class="answer-btn" id="bp-opt-1" data-idx="1" onclick="submitBestVote(1)"><span class="ans-letter">B</span><span class="bp-opt-text"></span></button>
+      <button class="answer-btn" id="bp-opt-2" data-idx="2" onclick="submitBestVote(2)"><span class="ans-letter">C</span><span class="bp-opt-text"></span></button>
+      <button class="answer-btn" id="bp-opt-3" data-idx="3" onclick="submitBestVote(3)"><span class="ans-letter">D</span><span class="bp-opt-text"></span></button>
+    </div>
+
+    <div id="bp-vote-msg" class="hidden" style="font-size:.78rem;color:#555;text-align:center"></div>
+  </div>
+
+  <div id="bp-gameover" class="hidden">
+    <h1>GAME OVER</h1>
+    <div id="bp-leaderboard" class="lb-list"></div>
+    <button class="ghost" onclick="reset()">&#x2715; leave</button>
+  </div>
+</div>
+
+<!-- ── Quiz: Play (question / reveal / gameover) ── -->
+<div id="quiz-play-view" class="hidden">
+  <div class="q-timer-wrap"><div id="qp-timer-fill" class="q-timer-fill"></div></div>
+
+  <div class="quiz-play-inner" id="qp-inner">
+    <div class="q-meta">
+      <span id="qp-progress">Question 1 / 15</span>
+      <span id="qp-timer-secs" class="q-timer-secs">20</span>
+    </div>
+    <div id="qp-question" class="q-text"></div>
+    <div class="answer-grid" id="qp-answers">
+      <button class="answer-btn" id="ans-0" data-idx="0" onclick="submitAnswer(0)"><span class="ans-letter">A</span><span></span></button>
+      <button class="answer-btn" id="ans-1" data-idx="1" onclick="submitAnswer(1)"><span class="ans-letter">B</span><span></span></button>
+      <button class="answer-btn" id="ans-2" data-idx="2" onclick="submitAnswer(2)"><span class="ans-letter">C</span><span></span></button>
+      <button class="answer-btn" id="ans-3" data-idx="3" onclick="submitAnswer(3)"><span class="ans-letter">D</span><span></span></button>
+    </div>
+    <div id="qp-result" class="hidden"></div>
+    <div id="qp-score" class="hidden"></div>
+  </div>
+
+  <div id="qp-gameover" class="hidden">
+    <h1>GAME OVER</h1>
+    <div id="qp-leaderboard" class="lb-list"></div>
+    <button class="ghost" onclick="reset()">&#x2715; leave</button>
+  </div>
+</div>
+
+<script>
+  // ── State ──────────────────────────────────────────────────────────────────
+
+  let mode     = null;  // "host" | "client"
+  let gameMode = null;  // "best" | "correct" | "quiz"
+  let roomId   = null;
+  let playerId = null;
+  let myName   = null;
+  let sse      = null;
+
+  const quiz = {
+    myAnswer:      null,   // index chosen this round, or null
+    myScore:       0,
+    isReady:       false,
+    timerInterval: null,
+    currentEndsAt: null,
+    currentDuration: null,
+  };
+
+  const best = {
+    myAnswerSubmitted: false,
+    myVoteSubmitted:   false,
+    myOptionIndex:     null,  // which option index belongs to this player
+    timerInterval:     null,
+  };
+
+  // ── Landing ────────────────────────────────────────────────────────────────
+
+  function startHost() { show("mode-select"); }
+
+  async function selectMode(m) {
+    gameMode = m;
+    mode = "host";
+    const { roomId: id } = await fetch("/room/create", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ mode: m }),
+    }).then(r => r.json());
+    roomId = id;
+    show("host-role-select");
+  }
+
+  function chooseRole(role) {
+    const labels = { best: "Best Answers", correct: "Correct Answers", quiz: "Quiz" };
+    document.getElementById("tb-room").textContent    = roomId;
+    document.getElementById("tb-mode").textContent    = labels[gameMode];
+    document.getElementById("tb-round").textContent   = "1";
+    document.getElementById("tb-players").textContent = "0";
+    document.getElementById("tb-answer-wrap").classList.toggle("hidden", gameMode !== "correct");
+    show("host-view");
+    startSSE(roomId, null);
+    const iframe = document.getElementById("host-iframe");
+    iframe.src = role === "play"
+      ? `/?room=${roomId}&autoplay=1`
+      : `/spectate.html?room=${roomId}`;
+  }
+
+  async function joinRoom() {
+    const raw = document.getElementById("room-input").value.trim().toUpperCase();
+    if (raw.length !== 4) { alert("Enter a 4-character room code."); return; }
+
+    const stateRes = await fetch(`/room/${raw}/state`);
+    if (!stateRes.ok) { alert("Room not found."); return; }
+    const state = await stateRes.json();
+
+    // Game already running — watch as spectator instead of joining as a player
+    if (state.phase && state.phase !== "lobby") {
+      location.href = `/spectate.html?room=${raw}`;
+      return;
+    }
+
+    const res = await fetch(`/room/${raw}/join`, { method: "POST" });
+    if (!res.ok) { const { error } = await res.json(); alert(error ?? "Could not join."); return; }
+    const { playerId: pid } = await res.json();
+
+    mode     = "client";
+    roomId   = raw;
+    playerId = pid;
+    gameMode = state.mode;
+
+    startSSE(raw, gameMode === "quiz" ? null : "client-log");
+
+    if (gameMode === "quiz" || gameMode === "best") {
+      document.getElementById("qn-room-code").textContent = raw;
+      show("quiz-name-view");
+    } else {
+      document.getElementById("client-room-pill").textContent = raw;
+      show("client-view");
+    }
+  }
+
+  function reset() {
+    if (mode === "host") fetch(`/room/${roomId}/end`, { method: "POST" }).catch(() => {});
+    if (quiz.timerInterval) clearInterval(quiz.timerInterval);
+    if (best.timerInterval) clearInterval(best.timerInterval);
+    quiz.myAnswer = null; quiz.myScore = 0; quiz.isReady = false;
+    quiz.timerInterval = null; quiz.currentEndsAt = null;
+    best.myAnswerSubmitted = false; best.myVoteSubmitted = false;
+    best.myOptionIndex = null; best.timerInterval = null;
+    mode = gameMode = roomId = playerId = myName = null;
+    if (sse) { sse.close(); sse = null; }
+    document.getElementById("host-iframe").src = "about:blank";
+    document.getElementById("ready-btn").classList.remove("is-ready");
+    document.getElementById("pause-btn").textContent = "Pause";
+    show("landing");
+  }
+
+  // ── Quiz: name + lobby ─────────────────────────────────────────────────────
+
+  async function submitName() {
+    const input = document.getElementById("name-input");
+    const name  = input.value.trim();
+    if (!name) { input.focus(); return; }
+    const res = await fetch(`/room/${roomId}/setname`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ playerId, name }),
+    });
+    if (!res.ok) { const { error } = await res.json(); alert(error); return; }
+    myName = name;
+    input.value = "";
+    document.getElementById("ql-room-code").textContent = roomId;
+    show("quiz-lobby-view");
+  }
+
+  async function toggleReady() {
+    await fetch(`/room/${roomId}/ready`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ playerId }),
+    });
+    quiz.isReady = !quiz.isReady;
+    const btn = document.getElementById("ready-btn");
+    btn.textContent = quiz.isReady ? "Not ready" : "Ready";
+    btn.classList.toggle("is-ready", quiz.isReady);
+  }
+
+  function renderLobby(players) {
+    const grid = document.getElementById("lobby-grid");
+    grid.innerHTML = "";
+    let readyCount = 0;
+    for (const p of players) {
+      if (p.ready) readyCount++;
+      const chip = document.createElement("div");
+      chip.className = "lobby-chip" +
+        (p.ready ? " ready" : "") +
+        (p.id === playerId ? " me" : "");
+      chip.innerHTML = `<span class="lc-dot"></span><span class="lc-name">${escHtml(p.name || "…")}</span>`;
+      grid.appendChild(chip);
+    }
+    const total = players.length;
+    document.getElementById("lobby-status").textContent =
+      total < 2
+        ? "Waiting for more players…"
+        : `${readyCount} / ${total} ready`;
+  }
+
+  // ── Quiz: question/reveal/gameover ─────────────────────────────────────────
+
+  function showQuestion(d) {
+    quiz.myAnswer = null;
+    quiz.currentEndsAt   = d.endsAt;
+    quiz.currentDuration = d.duration;
+
+    document.getElementById("qp-inner").classList.remove("hidden");
+    document.getElementById("qp-gameover").classList.add("hidden");
+    document.getElementById("qp-progress").textContent = `Q ${d.index + 1} / ${d.total}`;
+    document.getElementById("qp-question").textContent  = d.question;
+    document.getElementById("qp-result").classList.add("hidden");
+    document.getElementById("qp-score").classList.add("hidden");
+
+    const letters = ["A", "B", "C", "D"];
+    for (let i = 0; i < 4; i++) {
+      const btn = document.getElementById(`ans-${i}`);
+      btn.className = "answer-btn";
+      btn.disabled  = false;
+      btn.querySelector("span:last-child").textContent = d.options[i] ?? "";
+      btn.querySelector(".ans-letter").textContent = letters[i];
+    }
+
+    startQuizTimer(d.endsAt, d.duration);
+    show("quiz-play-view");
+  }
+
+  function showReveal(d) {
+    if (quiz.timerInterval) { clearInterval(quiz.timerInterval); quiz.timerInterval = null; }
+    document.getElementById("qp-timer-fill").style.width = "0%";
+    document.getElementById("qp-timer-secs").textContent = "0";
+
+    for (let i = 0; i < 4; i++) {
+      const btn = document.getElementById(`ans-${i}`);
+      btn.disabled = true;
+      btn.classList.remove("selected", "correct", "wrong", "dim");
+      if (i === d.correctIndex) {
+        btn.classList.add("correct");
+      } else if (i === quiz.myAnswer) {
+        btn.classList.add("wrong");
+      } else {
+        btn.classList.add("dim");
+      }
+    }
+
+    const myResult = d.results[playerId];
+    const result = document.getElementById("qp-result");
+    result.classList.remove("hidden", "correct-msg", "wrong-msg", "timeout-msg");
+
+    if (myResult?.correct) {
+      quiz.myScore = myResult.score;
+      result.textContent = "✓ Correct!";
+      result.classList.add("correct-msg");
+    } else if (quiz.myAnswer !== null) {
+      result.textContent = "✗ Wrong";
+      result.classList.add("wrong-msg");
+    } else {
+      result.textContent = "⏱ Time's up";
+      result.classList.add("timeout-msg");
+    }
+    if (myResult) quiz.myScore = myResult.score;
+
+    const scoreEl = document.getElementById("qp-score");
+    scoreEl.textContent = `Score: ${quiz.myScore}`;
+    scoreEl.classList.remove("hidden");
+  }
+
+  function showGameover(d) {
+    if (quiz.timerInterval) { clearInterval(quiz.timerInterval); quiz.timerInterval = null; }
+    document.getElementById("qp-inner").classList.add("hidden");
+    const go = document.getElementById("qp-gameover");
+    go.classList.remove("hidden");
+    const lb = document.getElementById("qp-leaderboard");
+    lb.innerHTML = "";
+    d.leaderboard.forEach((entry, i) => {
+      const row = document.createElement("div");
+      row.className = "lb-row" + (i === 0 ? " winner" : "");
+      row.innerHTML =
+        `<span class="lb-pos">${i + 1}.</span>` +
+        `<span class="lb-name">${escHtml(entry.name)}</span>` +
+        `<span class="lb-score">${entry.score} / ${d.total}</span>`;
+      lb.appendChild(row);
+    });
+    show("quiz-play-view");
+  }
+
+  function startQuizTimer(endsAt, duration) {
+    if (quiz.timerInterval) clearInterval(quiz.timerInterval);
+    const fill = document.getElementById("qp-timer-fill");
+    const secs = document.getElementById("qp-timer-secs");
+    quiz.timerInterval = setInterval(() => {
+      const remaining = Math.max(0, endsAt - Date.now());
+      fill.style.width = ((remaining / duration) * 100).toFixed(1) + "%";
+      secs.textContent  = Math.ceil(remaining / 1000);
+      if (remaining === 0) { clearInterval(quiz.timerInterval); quiz.timerInterval = null; }
+    }, 100);
+  }
+
+  async function submitAnswer(idx) {
+    if (quiz.myAnswer !== null) return;
+    quiz.myAnswer = idx;
+    document.querySelectorAll(".answer-btn").forEach(b => b.disabled = true);
+    document.getElementById(`ans-${idx}`).classList.add("selected");
+    await fetch(`/room/${roomId}/answer`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ playerId, answerIndex: idx }),
+    });
+  }
+
+  // ── Best Answers: client functions ────────────────────────────────────────
+
+  function showBestQuestion(d) {
+    best.myAnswerSubmitted = false;
+    best.myVoteSubmitted   = false;
+    best.myOptionIndex     = null;
+
+    document.getElementById("bp-inner").classList.remove("hidden");
+    document.getElementById("bp-gameover").classList.add("hidden");
+    document.getElementById("bp-progress").textContent  = `Q ${d.index + 1} / ${d.total}`;
+    document.getElementById("bp-question").textContent  = d.question;
+
+    document.getElementById("bp-answer-area").classList.remove("hidden");
+    document.getElementById("bp-vote-grid").classList.add("hidden");
+    document.getElementById("bp-vote-msg").classList.add("hidden");
+    document.getElementById("bp-answer-status").textContent = "";
+
+    const input = document.getElementById("bp-text-input");
+    input.value = "";
+    input.disabled = false;
+    document.getElementById("bp-submit-btn").disabled = false;
+
+    startBestTimer(d.endsAt, d.duration);
+    show("best-play-view");
+  }
+
+  function showBestVoting(d) {
+    best.myVoteSubmitted = false;
+    best.myOptionIndex   = null;
+
+    document.getElementById("bp-progress").textContent = `Q ${d.index + 1} / ${d.total} — Vote!`;
+    document.getElementById("bp-question").textContent = d.question;
+    document.getElementById("bp-answer-area").classList.add("hidden");
+    document.getElementById("bp-vote-grid").classList.remove("hidden");
+    document.getElementById("bp-vote-msg").classList.add("hidden");
+
+    const letters = ["A", "B", "C", "D"];
+    for (let i = 0; i < 4; i++) {
+      const btn = document.getElementById(`bp-opt-${i}`);
+      btn.className = "answer-btn";
+      btn.disabled  = false;
+      btn.querySelector(".ans-letter").textContent = letters[i];
+      btn.querySelector(".bp-opt-text").textContent = d.options[i] ?? "";
+      if (d.optionOwners[i] === playerId) {
+        best.myOptionIndex = i;
+        btn.disabled = true;
+        btn.classList.add("dim");
+      }
+    }
+
+    startBestTimer(d.endsAt, d.duration);
+    show("best-play-view");
+  }
+
+  function showBestVoteResult(d) {
+    if (best.timerInterval) { clearInterval(best.timerInterval); best.timerInterval = null; }
+    document.getElementById("bp-timer-fill").style.width = "0%";
+    document.getElementById("bp-timer-secs").textContent = "0";
+
+    const maxVotes = Math.max(...d.votes, 0);
+
+    // Build initial state: answer text + author + empty voters row
+    for (let i = 0; i < 4; i++) {
+      const btn     = document.getElementById(`bp-opt-${i}`);
+      const optText = btn.querySelector(".bp-opt-text");
+      const author  = d.ownerNames[i];
+      const votes   = d.votes[i] ?? 0;
+
+      btn.disabled = true;
+      btn.classList.remove("selected", "correct", "wrong", "dim");
+      if (votes > 0 && votes === maxVotes) btn.classList.add("correct");
+      else btn.classList.add("dim");
+
+      const byStr = author ? escHtml(author) : "filler";
+      optText.innerHTML =
+        escHtml(d.options[i] ?? "") +
+        `<span class="bp-opt-meta">— ${byStr}` +
+        (author ? ` · <span class="bp-score-val" id="bp-score-${i}">0 pts</span>` : "") +
+        `</span>` +
+        `<span class="bp-voters-row" id="bp-voters-row-${i}"></span>`;
+    }
+
+    // Reveal voter chips one-by-one per option (each option runs in parallel)
+    for (let i = 0; i < 4; i++) {
+      const author = d.ownerNames[i];
+      const voters = d.voters[i] ?? [];
+      if (voters.length === 0) continue;
+      voters.forEach((voterName, v) => {
+        setTimeout(() => {
+          const row = document.getElementById(`bp-voters-row-${i}`);
+          if (row) {
+            const chip = document.createElement("span");
+            chip.className = "bp-voter-chip";
+            chip.textContent = voterName;
+            row.appendChild(chip);
+          }
+          if (author) {
+            const scoreEl = document.getElementById(`bp-score-${i}`);
+            if (scoreEl) {
+              const n = v + 1;
+              scoreEl.textContent = `${n} pt${n !== 1 ? "s" : ""}`;
+              scoreEl.classList.remove("bp-score-bump");
+              void scoreEl.offsetWidth;
+              scoreEl.classList.add("bp-score-bump");
+            }
+          }
+        }, 500 + v * 400);
+      });
+    }
+  }
+
+  function showBestGameover(d) {
+    if (best.timerInterval) { clearInterval(best.timerInterval); best.timerInterval = null; }
+    document.getElementById("bp-inner").classList.add("hidden");
+    const go = document.getElementById("bp-gameover");
+    go.classList.remove("hidden");
+    const lb = document.getElementById("bp-leaderboard");
+    lb.innerHTML = "";
+    d.leaderboard.forEach((entry, i) => {
+      const row = document.createElement("div");
+      row.className = "lb-row" + (i === 0 ? " winner" : "");
+      const pts = `${entry.score} vote${entry.score !== 1 ? "s" : ""}`;
+      row.innerHTML = `<span class="lb-pos">${i + 1}.</span><span class="lb-name">${escHtml(entry.name)}</span><span class="lb-score">${pts}</span>`;
+      lb.appendChild(row);
+    });
+    show("best-play-view");
+  }
+
+  async function submitBestAnswer() {
+    if (best.myAnswerSubmitted) return;
+    const input  = document.getElementById("bp-text-input");
+    const answer = input.value.trim();
+    if (!answer) { input.focus(); return; }
+    best.myAnswerSubmitted = true;
+    input.disabled = true;
+    document.getElementById("bp-submit-btn").disabled = true;
+    document.getElementById("bp-answer-status").textContent = "Submitted! Waiting for others…";
+    await fetch(`/room/${roomId}/best-answer`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ playerId, answer }),
+    });
+  }
+
+  async function submitBestVote(idx) {
+    if (best.myVoteSubmitted) return;
+    if (best.myOptionIndex === idx) return;
+    best.myVoteSubmitted = true;
+    document.querySelectorAll("#bp-vote-grid .answer-btn").forEach(b => b.disabled = true);
+    document.getElementById(`bp-opt-${idx}`).classList.add("selected");
+    await fetch(`/room/${roomId}/best-vote`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ playerId, optionIndex: idx }),
+    });
+  }
+
+  function startBestTimer(endsAt, duration) {
+    if (best.timerInterval) clearInterval(best.timerInterval);
+    const fill = document.getElementById("bp-timer-fill");
+    const secs = document.getElementById("bp-timer-secs");
+    best.timerInterval = setInterval(() => {
+      const remaining = Math.max(0, endsAt - Date.now());
+      fill.style.width  = ((remaining / duration) * 100).toFixed(1) + "%";
+      secs.textContent  = Math.ceil(remaining / 1000);
+      if (remaining === 0) { clearInterval(best.timerInterval); best.timerInterval = null; }
+    }, 100);
+  }
+
+  // ── SSE ────────────────────────────────────────────────────────────────────
+
+  function startSSE(id, logId) {
+    if (sse) sse.close();
+    sse = new EventSource(`/room/${id}/events`);
+
+    const log = (who, text, sys = false) => {
+      if (logId) appendLog(logId, who, text, false, sys);
+    };
+
+    sse.addEventListener("message",       e => { const d = JSON.parse(e.data); log(d.from, d.text); });
+    sse.addEventListener("player-joined", e => { const d = JSON.parse(e.data); log("server", `joined: ${d.id}`, true); updatePlayerCount(); });
+    sse.addEventListener("player-kicked", e => { const d = JSON.parse(e.data); log("server", `kicked: ${d.id}`, true); updatePlayerCount(); });
+    sse.addEventListener("game-full",     () => log("server", "game is full", true));
+    sse.addEventListener("game-shutdown", () => log("server", "game ended", true));
+    sse.addEventListener("phase-change",  e => { const d = JSON.parse(e.data); log("phase", d.phase === "voting" ? `voting — ${Object.keys(d.answers ?? {}).length} in` : d.phase, true); });
+    sse.addEventListener("answer-submitted", e => { const d = JSON.parse(e.data); log(d.id, "submitted"); });
+    sse.addEventListener("vote-cast",     e => { const d = JSON.parse(e.data); log(d.from, `voted for ${d.for}`); });
+    sse.addEventListener("round-results", e => { const d = JSON.parse(e.data); log("round " + d.round, d.tally ? `tally: ${JSON.stringify(d.tally)}` : `winner: ${d.winner ?? "none"}`, true); });
+    sse.addEventListener("round-started", e => { const d = JSON.parse(e.data); log("server", `round ${d.round} started`, true); });
+    sse.addEventListener("correct-answer",e => { const d = JSON.parse(e.data); log("correct", `${d.winner} (${d.score})`, true); });
+    sse.addEventListener("wrong-answer",  e => { const d = JSON.parse(e.data); log(d.id, "wrong answer"); });
+    sse.addEventListener("room-ended",    () => { log("server", "room ended", true); if (mode === "client") reset(); });
+
+    sse.addEventListener("paused", e => {
+      const d = JSON.parse(e.data);
+      if (mode === "host") document.getElementById("pause-btn").textContent = d.paused ? "Resume" : "Pause";
+      log("server", d.paused ? "paused" : "resumed", true);
+    });
+    sse.addEventListener("restarted", () => {
+      if (mode === "host") {
+        document.getElementById("tb-round").textContent   = "1";
+        document.getElementById("tb-players").textContent = "0";
+        document.getElementById("pause-btn").textContent  = "Pause";
+      }
+      log("server", "game restarted", true);
+    });
+
+    // ── Quiz events ──────────────────────────────────────────────
+    sse.addEventListener("player-named", e => {
+      const d = JSON.parse(e.data);
+      if (mode === "client" && gameMode === "quiz") renderLobby(d.players);
+      if (mode === "host") updatePlayerCount();
+    });
+    sse.addEventListener("ready-update", e => {
+      const d = JSON.parse(e.data);
+      if (mode === "client" && gameMode === "quiz") renderLobby(d.players);
+    });
+    sse.addEventListener("quiz-start", () => {
+      // brief moment before first question arrives
+    });
+    sse.addEventListener("quiz-question", e => {
+      const d = JSON.parse(e.data);
+      if (mode === "client" && gameMode === "quiz") showQuestion(d);
+      if (mode === "host") {
+        document.getElementById("tb-round").textContent = String(d.index + 1);
+      }
+    });
+    sse.addEventListener("answer-count", e => {
+      if (mode === "host") {
+        const d = JSON.parse(e.data);
+        document.getElementById("tb-players").textContent = `${d.count}/${d.total}`;
+      }
+    });
+    sse.addEventListener("quiz-reveal", e => {
+      const d = JSON.parse(e.data);
+      if (mode === "client" && gameMode === "quiz") showReveal(d);
+      if (mode === "host") document.getElementById("tb-players").textContent = String(d.results ? Object.keys(d.results).length : 0);
+    });
+    sse.addEventListener("quiz-gameover", e => {
+      const d = JSON.parse(e.data);
+      if (mode === "client" && gameMode === "quiz") showGameover(d);
+    });
+
+    // ── Best Answers events ──────────────────────────────────────
+    sse.addEventListener("best-question", e => {
+      const d = JSON.parse(e.data);
+      if (mode === "client" && gameMode === "best") showBestQuestion(d);
+      if (mode === "host") document.getElementById("tb-round").textContent = String(d.index + 1);
+    });
+    sse.addEventListener("best-answer-count", e => {
+      if (mode === "host") {
+        const d = JSON.parse(e.data);
+        document.getElementById("tb-players").textContent = `${d.count}/${d.total}`;
+      }
+    });
+    sse.addEventListener("best-voting", e => {
+      const d = JSON.parse(e.data);
+      if (mode === "client" && gameMode === "best") showBestVoting(d);
+      if (mode === "host") document.getElementById("tb-round").textContent = String(d.index + 1);
+    });
+    sse.addEventListener("best-vote-count", e => {
+      if (mode === "host") {
+        const d = JSON.parse(e.data);
+        document.getElementById("tb-players").textContent = `${d.count}/${d.total}`;
+      }
+    });
+    sse.addEventListener("best-vote-result", e => {
+      const d = JSON.parse(e.data);
+      if (mode === "client" && gameMode === "best") showBestVoteResult(d);
+    });
+    sse.addEventListener("best-gameover", e => {
+      const d = JSON.parse(e.data);
+      if (mode === "client" && gameMode === "best") showBestGameover(d);
+    });
+  }
+
+  // ── Host toolbar actions ───────────────────────────────────────────────────
+
+  async function hostNextRound() {
+    const { round } = await fetch(`/room/${roomId}/next-round`, { method: "POST" }).then(r => r.json());
+    document.getElementById("tb-round").textContent = String(round);
+  }
+  async function hostSetAnswer() {
+    const input = document.getElementById("tb-answer");
+    const answer = input.value.trim();
+    if (!answer) return;
+    input.value = "";
+    await fetch(`/room/${roomId}/set-answer`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ answer }) });
+  }
+  async function hostPause() {
+    await fetch(`/room/${roomId}/pause`, { method: "POST" });
+  }
+  async function hostRestart() {
+    if (!confirm("Restart the game? All progress will be reset.")) return;
+    await fetch(`/room/${roomId}/restart`, { method: "POST" });
+    document.getElementById("tb-round").textContent   = "1";
+    document.getElementById("tb-players").textContent = "0";
+    document.getElementById("pause-btn").textContent  = "Pause";
+  }
+  function hostEnd() {
+    if (!confirm("End the game and close the room?")) return;
+    reset();
+  }
+
+  async function updatePlayerCount() {
+    if (mode !== "host") return;
+    const state = await fetch(`/room/${roomId}/state`).then(r => r.json());
+    document.getElementById("tb-players").textContent = String(state.players?.length ?? 0);
+  }
+
+  // ── Client actions (non-quiz) ──────────────────────────────────────────────
+
+  async function sendMsg() {
+    const input = document.getElementById("client-msg");
+    const message = input.value.trim();
+    if (!message || !roomId || !playerId) return;
+    input.value = "";
+    await fetch(`/room/${roomId}/message`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ playerId, message }),
+    });
+    appendLog("client-log", "you", message, true);
+  }
+
+  // ── Utility ────────────────────────────────────────────────────────────────
+
+  function show(id) {
+    const views = "#landing,#mode-select,#host-role-select,#host-view,#client-view,#quiz-name-view,#quiz-lobby-view,#quiz-play-view,#best-play-view";
+    for (const el of document.querySelectorAll(views)) {
+      el.classList.toggle("hidden", el.id !== id);
+    }
+    const fs = id === "host-view" || id === "quiz-play-view" || id === "best-play-view";
+    document.body.classList.toggle("fullscreen", fs);
+  }
+
+  function appendLog(logId, who, text, outbound, sys = false) {
+    const log = document.getElementById(logId);
+    if (!log) return;
+    log.querySelector(".log-empty")?.remove();
+    const entry = document.createElement("div");
+    entry.className = "log-entry" + (outbound ? " outbound" : "") + (sys ? " sys" : "");
+    entry.innerHTML = `<span class="who">${escHtml(String(who))}</span>${escHtml(String(text))}`;
+    log.appendChild(entry);
+    log.scrollTop = log.scrollHeight;
+  }
+
+  function escHtml(s) {
+    return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  }
+
+  // ── Auto-connect when loaded as player iframe ──────────────────────────────
+
+  (function () {
+    const params = new URLSearchParams(location.search);
+    const id     = params.get("room");
+    const auto   = params.get("autoplay");
+    if (!id || !auto) return;
+    document.body.classList.add("embedded");
+    document.getElementById("room-input").value = id;
+    joinRoom();
+  }());
+</script>
+</body>
+</html>

@@ -1,0 +1,527 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Watching</title>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: monospace;
+      background: #0a0a0f;
+      color: #e0e0e0;
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    body.in-game {
+      display: block;
+      height: 100vh;
+      overflow: hidden;
+    }
+
+    /* ── Idle / error ────────────────────────────────────────────── */
+    #sp-idle {
+      display: flex; flex-direction: column; align-items: center; gap: 1rem;
+    }
+    .sp-room-pill {
+      font-size: .78rem; background: #1e1e1e; border: 1px solid #333;
+      border-radius: 4px; padding: .25rem .6rem; color: #7ec8e3; letter-spacing: .12em;
+    }
+    #sp-idle-msg { font-size: .82rem; color: #444; }
+
+    /* ── Lobby ───────────────────────────────────────────────────── */
+    #sp-lobby {
+      display: flex; flex-direction: column; align-items: center;
+      justify-content: center; gap: 1.6rem; padding: 2rem; min-height: 100vh;
+    }
+    .sp-lob-code {
+      font-size: .7rem; color: #444; text-transform: uppercase; letter-spacing: .12em;
+    }
+    .sp-lob-code span { color: #7ec8e3; font-size: 1.1rem; letter-spacing: .2em; }
+    .sp-player-grid {
+      display: flex; flex-wrap: wrap; gap: .6rem;
+      justify-content: center; max-width: 480px;
+    }
+    .sp-chip {
+      display: flex; align-items: center; gap: .5rem;
+      background: #161616; border: 1px solid #2a2a2a; border-radius: 4px;
+      padding: .4rem .7rem; font-size: .82rem;
+    }
+    .sp-chip .sp-dot {
+      width: 8px; height: 8px; border-radius: 50%; background: #2a2a2a; flex-shrink: 0;
+    }
+    .sp-chip .sp-name { color: #ccc; }
+    .sp-chip.ready { border-color: #2a5a2a; }
+    .sp-chip.ready .sp-dot { background: #4a9; }
+    .sp-lob-status { font-size: .78rem; color: #555; }
+
+    /* ── Play area ───────────────────────────────────────────────── */
+    #sp-play {
+      display: flex; flex-direction: column;
+      width: 100%; height: 100vh; background: #0a0a0f;
+    }
+
+    .sp-timer-wrap { height: 6px; background: #1a1a1a; flex-shrink: 0; }
+    .sp-timer-fill {
+      height: 100%; width: 100%;
+      background: linear-gradient(90deg, #4a9 0%, #ca4 60%, #c44 100%);
+      transition: width 0.15s linear;
+    }
+
+    .sp-inner {
+      flex: 1; display: flex; flex-direction: column;
+      align-items: center; justify-content: center;
+      gap: 1.4rem; padding: 1.5rem 1.5rem 1rem;
+      overflow: hidden;
+    }
+    .sp-meta {
+      display: flex; align-items: center; gap: 1rem;
+      font-size: .7rem; color: #444; text-transform: uppercase; letter-spacing: .1em;
+    }
+    .sp-timer-secs { font-size: 1rem; color: #666; font-variant-numeric: tabular-nums; }
+    .sp-watching-badge { font-size: .6rem; color: #2a2a2a; }
+    .sp-question {
+      font-size: 1.15rem; color: #fff; text-align: center;
+      line-height: 1.5; max-width: 560px;
+    }
+
+    /* answer buttons — same colours as player view, never interactive */
+    .sp-grid {
+      display: flex; flex-direction: column;
+      gap: .7rem; width: 100%; max-width: 560px;
+    }
+    .sp-btn {
+      display: flex; align-items: flex-start; gap: .7rem;
+      padding: .8rem 1rem; border-radius: 6px; border: 2px solid transparent;
+      font-family: monospace; font-size: .88rem; color: #e0e0e0;
+      text-align: left; line-height: 1.35; cursor: default;
+      user-select: none;
+    }
+    .sp-btn .sp-letter {
+      font-size: .75rem; font-weight: bold; color: rgba(255,255,255,.4);
+      flex-shrink: 0; width: 1.2em; text-align: center; padding-top: .1em;
+    }
+    .sp-btn[data-idx="0"] { background: #1a3568; }
+    .sp-btn[data-idx="1"] { background: #5a1a68; }
+    .sp-btn[data-idx="2"] { background: #683a10; }
+    .sp-btn[data-idx="3"] { background: #156840; }
+    .sp-btn.correct { background: #1a5c28 !important; border-color: #4a9 !important; }
+    .sp-btn.dim     { opacity: .35; }
+
+    .sp-status {
+      font-size: .78rem; color: #555; text-align: center;
+    }
+
+    /* gameover */
+    #sp-gameover {
+      flex: 1; display: flex; flex-direction: column;
+      align-items: center; justify-content: center; gap: 1.4rem; padding: 2rem;
+    }
+    #sp-gameover h1 { font-size: 1.6rem; color: #fff; letter-spacing: .08em; }
+    .lb-list { display: flex; flex-direction: column; gap: .5rem; min-width: 280px; }
+    .lb-row {
+      display: flex; align-items: center; gap: .8rem;
+      background: #161616; border: 1px solid #222; border-radius: 4px;
+      padding: .5rem .8rem; font-size: .88rem;
+    }
+    .lb-pos   { color: #555; width: 1.4em; flex-shrink: 0; }
+    .lb-name  { flex: 1; color: #ccc; }
+    .lb-score { color: #7ec8e3; }
+    .lb-row.winner { border-color: #4a9; background: #0d1f0d; }
+    .lb-row.winner .lb-name { color: #fff; }
+    .lb-row.winner .lb-pos  { color: #4a9; }
+
+    /* paused banner */
+    #sp-paused {
+      position: fixed; top: 0; left: 0; right: 0; z-index: 10;
+      background: #2a1a00; border-bottom: 1px solid #6a4000;
+      color: #e0a030; font-size: .68rem; text-transform: uppercase;
+      letter-spacing: .12em; padding: .35rem; text-align: center;
+    }
+
+    /* best answers: voter chip animation */
+    @keyframes sp-voter-in {
+      from { opacity: 0; transform: translateX(-5px); }
+      to   { opacity: 1; transform: translateX(0); }
+    }
+    .sp-voter-chip {
+      display: inline-block;
+      background: rgba(255,255,255,.08); border: 1px solid rgba(255,255,255,.14);
+      border-radius: 3px; padding: .1rem .38rem;
+      font-size: .64rem; color: rgba(255,255,255,.6);
+      animation: sp-voter-in .22s ease-out;
+    }
+    .sp-voters-row { display: flex; flex-wrap: wrap; gap: .25rem; margin-top: .28rem; }
+    @keyframes sp-score-bump {
+      0%   { transform: scale(1.55); color: #6fd; }
+      100% { transform: scale(1);    color: #4a9; }
+    }
+    .sp-score-val  { color: #4a9; font-weight: bold; display: inline-block; }
+    .sp-score-bump { animation: sp-score-bump .28s ease-out; }
+    .sp-opt-meta   {
+      font-size: .65rem; color: rgba(255,255,255,.35); display: block; margin-top: .15rem;
+    }
+
+    .hidden { display: none !important; }
+  </style>
+</head>
+<body>
+
+<div id="sp-paused" class="hidden">Paused</div>
+
+<!-- Idle / error / catching-up -->
+<div id="sp-idle">
+  <div class="sp-room-pill" id="sp-room-label">…</div>
+  <div id="sp-idle-msg" style="font-size:.82rem;color:#444">Connecting…</div>
+</div>
+
+<!-- Lobby -->
+<div id="sp-lobby" class="hidden">
+  <div class="sp-lob-code">Room <span id="sp-lob-code">…</span></div>
+  <div id="sp-player-grid" class="sp-player-grid"></div>
+  <div id="sp-lob-status" class="sp-lob-status"></div>
+</div>
+
+<!-- Play / reveal / gameover -->
+<div id="sp-play" class="hidden">
+  <div class="sp-timer-wrap"><div id="sp-timer-fill" class="sp-timer-fill"></div></div>
+
+  <div class="sp-inner" id="sp-inner">
+    <div class="sp-meta">
+      <span id="sp-progress"></span>
+      <span id="sp-timer-secs" class="sp-timer-secs"></span>
+      <span class="sp-watching-badge">watching</span>
+    </div>
+    <div id="sp-question" class="sp-question"></div>
+    <div id="sp-answering-msg" class="hidden sp-status"></div>
+    <div class="sp-grid hidden" id="sp-grid">
+      <div class="sp-btn" id="sp-btn-0" data-idx="0"><span class="sp-letter">A</span><span class="sp-btn-text"></span></div>
+      <div class="sp-btn" id="sp-btn-1" data-idx="1"><span class="sp-letter">B</span><span class="sp-btn-text"></span></div>
+      <div class="sp-btn" id="sp-btn-2" data-idx="2"><span class="sp-letter">C</span><span class="sp-btn-text"></span></div>
+      <div class="sp-btn" id="sp-btn-3" data-idx="3"><span class="sp-letter">D</span><span class="sp-btn-text"></span></div>
+    </div>
+    <div id="sp-count" class="hidden sp-status"></div>
+  </div>
+
+  <div id="sp-gameover" class="hidden">
+    <h1>GAME OVER</h1>
+    <div id="sp-leaderboard" class="lb-list"></div>
+  </div>
+</div>
+
+<script>
+  const params = new URLSearchParams(location.search);
+  const roomId  = (params.get("room") || "").toUpperCase();
+
+  let gameMode      = null;
+  let timerInterval = null;
+  let voterTimers   = [];
+
+  if (!roomId) {
+    document.getElementById("sp-idle-msg").textContent = "No room specified.";
+  } else {
+    document.getElementById("sp-room-label").textContent = roomId;
+    init();
+  }
+
+  // ── Init ────────────────────────────────────────────────────────────────────
+
+  async function init() {
+    const state = await fetch(`/room/${roomId}/state`).then(r => r.json()).catch(() => null);
+    if (!state) {
+      document.getElementById("sp-idle-msg").textContent = "Room not found.";
+      return;
+    }
+
+    gameMode = state.mode;
+
+    if (state.phase === "lobby" || !state.phase) {
+      renderLobby(state.players?.map(id => ({ id, name: id, ready: false })) ?? []);
+    } else if (state.phase === "gameover") {
+      document.getElementById("sp-idle-msg").textContent = "Game has ended.";
+    } else {
+      document.getElementById("sp-idle-msg").textContent = "Catching up…";
+    }
+
+    connectSSE();
+  }
+
+  // ── SSE ──────────────────────────────────────────────────────────────────────
+
+  function connectSSE() {
+    const sse = new EventSource(`/room/${roomId}/events`);
+
+    sse.addEventListener("paused", e => {
+      const d = JSON.parse(e.data);
+      document.getElementById("sp-paused").classList.toggle("hidden", !d.paused);
+    });
+
+    sse.addEventListener("restarted", () => {
+      stopTimer();
+      clearVoterTimers();
+      show("sp-idle");
+      document.getElementById("sp-idle-msg").textContent = "Waiting for game to start…";
+    });
+
+    sse.addEventListener("room-ended", () => {
+      stopTimer();
+      clearVoterTimers();
+      show("sp-idle");
+      document.getElementById("sp-idle-msg").textContent = "Room closed.";
+    });
+
+    // ── Lobby ─────────────────────────────────────────────────────
+    sse.addEventListener("player-named", e => {
+      const d = JSON.parse(e.data);
+      if (gameMode === "quiz" || gameMode === "best") renderLobby(d.players);
+    });
+    sse.addEventListener("ready-update", e => {
+      const d = JSON.parse(e.data);
+      if (gameMode === "quiz" || gameMode === "best") renderLobby(d.players);
+    });
+
+    // ── Quiz ──────────────────────────────────────────────────────
+    sse.addEventListener("quiz-question", e => {
+      if (gameMode !== "quiz") return;
+      showQuestion(JSON.parse(e.data));
+    });
+    sse.addEventListener("answer-count", e => {
+      if (gameMode !== "quiz") return;
+      const d = JSON.parse(e.data);
+      setCount(`${d.count} / ${d.total} answered`);
+    });
+    sse.addEventListener("quiz-reveal", e => {
+      if (gameMode !== "quiz") return;
+      showQuizReveal(JSON.parse(e.data));
+    });
+    sse.addEventListener("quiz-gameover", e => {
+      if (gameMode !== "quiz") return;
+      showGameover(JSON.parse(e.data));
+    });
+
+    // ── Best Answers ──────────────────────────────────────────────
+    sse.addEventListener("best-question", e => {
+      if (gameMode !== "best") return;
+      const d = JSON.parse(e.data);
+      stopTimer();
+      show("sp-play");
+      setInnerVisible(true);
+      document.getElementById("sp-progress").textContent = `Q ${d.index + 1} / ${d.total}`;
+      document.getElementById("sp-question").textContent = d.question;
+      document.getElementById("sp-grid").classList.add("hidden");
+      setCount(null);
+      const msg = document.getElementById("sp-answering-msg");
+      msg.textContent = "Players are writing answers…";
+      msg.classList.remove("hidden");
+      startTimer(d.endsAt, d.duration);
+    });
+    sse.addEventListener("best-answer-count", e => {
+      if (gameMode !== "best") return;
+      const d = JSON.parse(e.data);
+      document.getElementById("sp-answering-msg").textContent =
+        `${d.count} / ${d.total} answered`;
+    });
+    sse.addEventListener("best-voting", e => {
+      if (gameMode !== "best") return;
+      showQuestion(JSON.parse(e.data), "— Vote!");
+    });
+    sse.addEventListener("best-vote-count", e => {
+      if (gameMode !== "best") return;
+      const d = JSON.parse(e.data);
+      setCount(`${d.count} / ${d.total} voted`);
+    });
+    sse.addEventListener("best-vote-result", e => {
+      if (gameMode !== "best") return;
+      showBestReveal(JSON.parse(e.data));
+    });
+    sse.addEventListener("best-gameover", e => {
+      if (gameMode !== "best") return;
+      showGameover(JSON.parse(e.data));
+    });
+  }
+
+  // ── View helpers ─────────────────────────────────────────────────────────────
+
+  function renderLobby(players) {
+    show("sp-lobby");
+    document.getElementById("sp-lob-code").textContent = roomId;
+    const grid = document.getElementById("sp-player-grid");
+    grid.innerHTML = "";
+    let readyCount = 0;
+    for (const p of players) {
+      if (p.ready) readyCount++;
+      const chip = document.createElement("div");
+      chip.className = "sp-chip" + (p.ready ? " ready" : "");
+      chip.innerHTML = `<span class="sp-dot"></span><span class="sp-name">${escHtml(p.name || "…")}</span>`;
+      grid.appendChild(chip);
+    }
+    document.getElementById("sp-lob-status").textContent =
+      players.length < 2 ? "Waiting for players…" : `${readyCount} / ${players.length} ready`;
+  }
+
+  // Shared for quiz questions and best-answers voting (same 4-button layout)
+  function showQuestion(d, titleSuffix = "") {
+    stopTimer();
+    show("sp-play");
+    setInnerVisible(true);
+    document.getElementById("sp-progress").textContent =
+      `Q ${d.index + 1} / ${d.total}${titleSuffix}`;
+    document.getElementById("sp-question").textContent = d.question;
+    document.getElementById("sp-answering-msg").classList.add("hidden");
+    document.getElementById("sp-grid").classList.remove("hidden");
+    setCount(null);
+
+    const letters = ["A", "B", "C", "D"];
+    for (let i = 0; i < 4; i++) {
+      const btn = document.getElementById(`sp-btn-${i}`);
+      btn.className = "sp-btn";
+      btn.querySelector(".sp-letter").textContent = letters[i];
+      btn.querySelector(".sp-btn-text").textContent = d.options[i] ?? "";
+    }
+    startTimer(d.endsAt, d.duration);
+  }
+
+  function showQuizReveal(d) {
+    stopTimer();
+    document.getElementById("sp-timer-fill").style.width = "0%";
+    document.getElementById("sp-timer-secs").textContent = "0";
+    for (let i = 0; i < 4; i++) {
+      const btn = document.getElementById(`sp-btn-${i}`);
+      btn.classList.remove("correct", "dim");
+      btn.classList.add(i === d.correctIndex ? "correct" : "dim");
+    }
+    const names = d.winners?.length ? d.winners.join(", ") + " got it!" : "Nobody got it";
+    setCount(names);
+  }
+
+  function showBestReveal(d) {
+    stopTimer();
+    clearVoterTimers();
+    document.getElementById("sp-timer-fill").style.width = "0%";
+    document.getElementById("sp-timer-secs").textContent = "0";
+
+    const maxVotes = Math.max(...d.votes, 0);
+
+    for (let i = 0; i < 4; i++) {
+      const btn     = document.getElementById(`sp-btn-${i}`);
+      const optText = btn.querySelector(".sp-btn-text");
+      const author  = d.ownerNames[i];
+      const votes   = d.votes[i] ?? 0;
+
+      btn.classList.remove("correct", "dim");
+      if (votes > 0 && votes === maxVotes) btn.classList.add("correct");
+      else btn.classList.add("dim");
+
+      const byStr = author ? escHtml(author) : "filler";
+      optText.innerHTML =
+        escHtml(d.options[i] ?? "") +
+        `<span class="sp-opt-meta">— ${byStr}` +
+        (author ? ` · <span class="sp-score-val" id="sp-score-${i}">0 pts</span>` : "") +
+        `</span>` +
+        `<span class="sp-voters-row" id="sp-voters-row-${i}"></span>`;
+    }
+
+    for (let i = 0; i < 4; i++) {
+      const author = d.ownerNames[i];
+      const voters = d.voters[i] ?? [];
+      if (!voters.length) continue;
+      voters.forEach((name, v) => {
+        const t = setTimeout(() => {
+          const row = document.getElementById(`sp-voters-row-${i}`);
+          if (row) {
+            const chip = document.createElement("span");
+            chip.className = "sp-voter-chip";
+            chip.textContent = name;
+            row.appendChild(chip);
+          }
+          if (author) {
+            const scoreEl = document.getElementById(`sp-score-${i}`);
+            if (scoreEl) {
+              const n = v + 1;
+              scoreEl.textContent = `${n} pt${n !== 1 ? "s" : ""}`;
+              scoreEl.classList.remove("sp-score-bump");
+              void scoreEl.offsetWidth;
+              scoreEl.classList.add("sp-score-bump");
+            }
+          }
+        }, 500 + v * 400);
+        voterTimers.push(t);
+      });
+    }
+  }
+
+  function showGameover(d) {
+    stopTimer();
+    clearVoterTimers();
+    setInnerVisible(false);
+    const go = document.getElementById("sp-gameover");
+    go.classList.remove("hidden");
+    const lb = document.getElementById("sp-leaderboard");
+    lb.innerHTML = "";
+    d.leaderboard.forEach((entry, i) => {
+      const row = document.createElement("div");
+      row.className = "lb-row" + (i === 0 ? " winner" : "");
+      const score = gameMode === "best"
+        ? `${entry.score} vote${entry.score !== 1 ? "s" : ""}`
+        : `${entry.score} / ${d.total}`;
+      row.innerHTML =
+        `<span class="lb-pos">${i + 1}.</span>` +
+        `<span class="lb-name">${escHtml(entry.name)}</span>` +
+        `<span class="lb-score">${score}</span>`;
+      lb.appendChild(row);
+    });
+    show("sp-play");
+  }
+
+  // ── Timer ────────────────────────────────────────────────────────────────────
+
+  function startTimer(endsAt, duration) {
+    stopTimer();
+    const fill = document.getElementById("sp-timer-fill");
+    const secs = document.getElementById("sp-timer-secs");
+    timerInterval = setInterval(() => {
+      const remaining = Math.max(0, endsAt - Date.now());
+      fill.style.width = ((remaining / duration) * 100).toFixed(1) + "%";
+      secs.textContent = Math.ceil(remaining / 1000);
+      if (remaining === 0) stopTimer();
+    }, 100);
+  }
+
+  function stopTimer() {
+    if (timerInterval) { clearInterval(timerInterval); timerInterval = null; }
+  }
+
+  function clearVoterTimers() {
+    for (const t of voterTimers) clearTimeout(t);
+    voterTimers = [];
+  }
+
+  // ── Utility ──────────────────────────────────────────────────────────────────
+
+  function show(id) {
+    for (const v of ["sp-idle", "sp-lobby", "sp-play"]) {
+      document.getElementById(v).classList.toggle("hidden", v !== id);
+    }
+    document.body.classList.toggle("in-game", id === "sp-play");
+  }
+
+  function setInnerVisible(visible) {
+    document.getElementById("sp-inner").classList.toggle("hidden", !visible);
+    document.getElementById("sp-gameover").classList.add("hidden");
+  }
+
+  function setCount(text) {
+    const el = document.getElementById("sp-count");
+    if (text) { el.textContent = text; el.classList.remove("hidden"); }
+    else el.classList.add("hidden");
+  }
+
+  function escHtml(s) {
+    return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  }
+</script>
+</body>
+</html>
