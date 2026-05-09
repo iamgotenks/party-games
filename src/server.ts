@@ -10,7 +10,7 @@ import type { GameModeId, Player } from "./game/types";
 
 // ── Config ────────────────────────────────────────────────────────────────────
 
-const HTTP_PORT = 3000;
+const HTTP_PORT = parseInt(process.env.PORT ?? "3000", 10);
 const ROOM_CLEANUP_GRACE_MS = 15_000;
 const ROOM_ID_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 
@@ -116,7 +116,11 @@ app.get("/room/:id/events", (req: Request, res: Response): void => {
     room.cleanupTimer = null;
   }
 
+  // Keep-alive: Railway (and most proxies) close idle connections after ~30s
+  const heartbeat = setInterval(() => res.write(":\n\n"), 25_000);
+
   req.on("close", () => {
+    clearInterval(heartbeat);
     room.sseClients.delete(clientId);
     if (room.sseClients.size === 0) scheduleCleanup(room);
   });
